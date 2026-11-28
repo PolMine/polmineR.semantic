@@ -1,0 +1,243 @@
+---
+title: "Semantic search with polmineR.semantic"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Semantic search with polmineR.semantic}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r availability, include = FALSE}
+# Messages in English, irrespective of the locale of the machine building the
+# vignette (Sys.setLanguage() also resets the cache of translated messages).
+invisible(Sys.setLanguage("en"))
+
+# Paths of the Python environment and of the local copy of the model, adapt
+# to your installation.
+venv <- "~/Data/embeddings/venv"
+model_dir <- "~/Data/embeddings"
+
+# The code is evaluated if GermaParl2 with embeddings and the packages for the
+# "faiss" backend are available, queries are encoded if the Python
+# environment and the model are available as well.
+has_index <- requireNamespace("RcppFAISS", quietly = TRUE) &&
+  requireNamespace("arrow", quietly = TRUE) &&
+  requireNamespace("polmineR", quietly = TRUE) &&
+  "GERMAPARL2" %in% RcppCWB::cqp_list_corpora() &&
+  !is.na(RcppCWB::corpus_property(
+    "GERMAPARL2", registry = RcppCWB::corpus_registry_dir("GERMAPARL2"), property = "embeddings"
+  ))
+has_encoder <- has_index && requireNamespace("reticulate", quietly = TRUE) &&
+  dir.exists(path.expand(venv)) &&
+  dir.exists(file.path(path.expand(model_dir), "gbert-large-paraphrase-cosine"))
+
+knitr::opts_chunk$set(eval = has_index, collapse = TRUE, comment = "#>")
+```
+
+`r if (!has_index) "**Note:** This vignette has been built without the GermaParl2 corpus and its embeddings, so the code is shown without output."`
+`r if (has_index && !has_encoder) "**Note:** This vignette has been built without the Python environment and the model to encode queries, so code using text queries is shown without output."`
+
+
+## Purpose
+
+polmineR.semantic adds semantic search to [polmineR](https://github.com/PolMine/polmineR):
+Finding the regions of a corpus (e.g. paragraphs) that are similar in meaning
+to a query, rather than matching its words. Regions and queries are
+represented as vectors (embeddings) computed with a language model, and
+similarity is the cosine similarity of these vectors.
+
+This vignette uses the paragraph embeddings of GermaParl2, the corpus of the
+debates of the German Bundestag, computed with the model
+[deutsche-telekom/gbert-large-paraphrase-cosine](https://huggingface.co/deutsche-telekom/gbert-large-paraphrase-cosine).
+For the 7.26 million paragraphs of the corpus, the vectors require 15 GB, so
+they are not held in memory: A FAISS index finds candidates, which are rescored
+with the exact vectors, read from memory-mapped Arrow IPC files.
+
+
+## Setup
+
+Text queries are encoded with the model the embeddings were computed with,
+which runs in Python (sentence-transformers), via reticulate. reticulate binds
+to the first Python it sees in a session, so the Python environment is chosen
+first.
+
+```{r python, eval = has_encoder}
+library(reticulate)
+use_virtualenv(venv, required = TRUE)
+```
+
+Loading polmineR.semantic attaches polmineR. The option
+`polmineR.semantic.model_dir` is the directory with local copies of models.
+GermaParl2 is assumed to be in the registry directory of the system (see
+`?registry`), so it does not need to be loaded with `use()`.
+
+```{r setup}
+library(polmineR.semantic)
+options(polmineR.semantic.model_dir = model_dir)
+```
+
+
+## Embeddings
+
+The registry file of GermaParl2 declares the embeddings of the corpus (corpus
+property "embeddings"), so `embeddings()` finds them. The `embeddings` object
+is a handle: It describes the vector space (model, revision, dimensions) and
+where the index and the vectors are stored, but it does not hold the vectors.
+
+```{r embeddings}
+emb <- embeddings("GERMAPARL2")
+emb
+```
+
+
+## The encoder
+
+An `encoder` turns texts into vectors in the vector space of the embeddings. It
+takes the model, its revision and prefixes from the embeddings, and it checks
+that a local copy of the model has the revision the embeddings were computed
+with. The model is loaded on first use.
+
+```{r encoder, eval = has_encoder}
+enc <- encoder(emb)
+enc
+```
+
+An encoder is a function: It returns a matrix with one row per text.
+
+```{r encode, eval = has_encoder}
+v <- enc(c("Wir brauchen mehr Klimaschutz.", "Die Rente muss sicher sein."))
+dim(v)
+enc
+
+# vectors are normalized, so the dot product is the cosine similarity
+sum(v[1, ] * v[2, ])
+```
+
+
+## Semantic search
+
+`semantic_search()` returns the `k` regions most similar to the query. A text
+query is encoded with the encoder given by argument `encoder`, or with an
+encoder created for the embeddings.
+
+```{r search, eval = has_encoder}
+gp <- corpus("GERMAPARL2")
+hits <- semantic_search(gp, query = "Wir brauchen mehr Klimaschutz.", k = 10, embeddings = emb, encoder = enc)
+hits
+```
+
+`as.data.table()` returns the hits by rank. `hits[[i]]` is the hit at rank
+`i`, so its text can be obtained with `get_token_stream()`.
+
+```{r hits_table, eval = has_encoder}
+hit_text <- function(hits, n = 100){
+  vapply(
+    seq_along(slot(hits, "strucs")),
+    function(i) substr(get_token_stream(hits[[i]], p_attribute = "word", collapse = " "), 1, n),
+    character(1)
+  )
+}
+
+dt <- as.data.table(hits)
+dt[, text := hit_text(hits)]
+dt[, .(rank, similarity = round(similarity, 3), text)]
+```
+
+`semantic_hits` objects are subcorpora, so the methods of polmineR apply.
+
+```{r hits_subcorpus, eval = has_encoder}
+s_attributes(hits, "speaker_name")
+s_attributes(hits, "protocol_year")
+```
+
+```{r read, eval = FALSE}
+read(hits)
+```
+
+
+## Restricting the search to a subcorpus
+
+Applied to a subcorpus, the search is restricted to the paragraphs of the
+subcorpus. For a small subcorpus (by default, no more than 20,000 paragraphs,
+see argument `exhaustive`), all its vectors are scored and the index is not
+used. For a larger subcorpus, the index is searched for the paragraphs of the
+subcorpus.
+
+```{r subcorpus, eval = has_encoder}
+y2019 <- subset(gp, protocol_year == "2019")
+greens2019 <- subset(y2019, speaker_party == "GRUENE")
+semantic_search(greens2019, query = "Wir brauchen mehr Klimaschutz.", k = 5, embeddings = emb, encoder = enc)
+```
+
+```{r subcorpus_large, eval = has_encoder}
+greens <- subset(gp, speaker_party == "GRUENE")
+semantic_search(greens, query = "Wir brauchen mehr Klimaschutz.", k = 5, embeddings = emb, encoder = enc)
+```
+
+
+## More like this
+
+A subcorpus can be the query: The query vector is the mean of the vectors of
+its paragraphs, and these paragraphs are excluded from the result. No model is
+needed. A hit is a subcorpus as well, so `hits[[1]]` finds paragraphs similar
+to the best hit.
+
+```{r more_like_this, eval = has_encoder}
+mlt <- semantic_search(gp, query = hits[[1]], k = 5, embeddings = emb)
+mlt_dt <- as.data.table(mlt)
+mlt_dt[, text := hit_text(mlt)]
+mlt_dt[, .(rank, similarity = round(similarity, 3), text)]
+```
+
+The paragraphs of a speaker in a year as query: What is said in 2019 that is
+similar to what Svenja Schulze, then Federal Minister for the Environment, said
+in that year?
+
+```{r more_like_this_speaker}
+y2019 <- subset(corpus("GERMAPARL2"), protocol_year == "2019")
+schulze <- subset(y2019, speaker_name == "Svenja Schulze")
+mlt_schulze <- semantic_search(y2019, query = schulze, k = 5, embeddings = emb)
+s_attributes(mlt_schulze, "speaker_name")
+```
+
+
+## Searching each subcorpus of a bundle
+
+Applied to a `subcorpus_bundle`, `semantic_search()` returns `k` hits for each
+subcorpus. The query is encoded once.
+
+```{r bundle, eval = has_encoder}
+by_party <- split(y2019, s_attribute = "speaker_party")
+by_party_hits <- semantic_search(by_party, query = "Die Rente muss sicher sein.", k = 3, embeddings = emb, encoder = enc)
+sort(sapply(slot(by_party_hits, "objects"), function(h) round(max(slot(h, "similarity")), 3)), decreasing = TRUE)
+```
+
+
+## Exact and approximate similarities
+
+The FAISS index compresses the vectors (product quantization), so the
+similarities it reports are approximations. `semantic_search()` therefore
+takes `candidates` hits from the index (by default `max(100, 10 * k)`) and
+rescores them with the exact vectors. Without the vectors (argument `dataset =
+NA` of `embeddings()`), the similarities of the index are used, and the hits
+are marked as approximate.
+
+```{r approximate, eval = has_encoder}
+emb_approx <- embeddings("GERMAPARL2", dataset = NA)
+q <- enc("Wir brauchen mehr Klimaschutz.")[1, ]
+exact <- semantic_search(gp, query = q, k = 10, embeddings = emb)
+approx <- semantic_search(gp, query = q, k = 10, embeddings = emb_approx)
+approx
+
+# hits found by both, and the similarities of the best hit
+length(intersect(slot(exact, "strucs"), slot(approx, "strucs")))
+c(exact = max(slot(exact, "similarity")), approximate = max(slot(approx, "similarity")))
+```
+
+The number of clusters of the index that are searched (`nprobe`) and the
+number of candidates (`candidates`) trade speed against recall.
+
+```{r timing, eval = has_encoder}
+system.time(semantic_search(gp, query = q, k = 10, embeddings = emb))
+system.time(semantic_search(gp, query = q, k = 10, embeddings = emb, nprobe = 256, candidates = 1000))
+```

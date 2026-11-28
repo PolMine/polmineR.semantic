@@ -25,7 +25,10 @@ Suggests:
     reticulate,
     RcppFAISS,
     arrow,
+    knitr,
+    rmarkdown,
     testthat (>= 3.0.0)
+VignetteBuilder: knitr
 License: GPL-3
 URL: https://github.com/PolMine/polmineR.semantic
 BugReports: https://github.com/PolMine/polmineR.semantic/issues
