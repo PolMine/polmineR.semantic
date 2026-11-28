@@ -12,10 +12,10 @@ Description: Embedding-based semantic search for corpora indexed with the
     are matched with queries encoded by a sentence transformer model that is
     accessed via 'reticulate'.
 Depends:
-    R (>= 3.5.0)
+    R (>= 3.5.0),
+    polmineR
 Imports:
     methods,
-    polmineR,
     RcppCWB (>= 0.6.2),
     data.table,
     cli,
@@ -30,3 +30,7 @@ Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Config/testthat/edition: 3
 Config/roxygen2/version: 8.0.0
+Collate: 
+    'embeddings.R'
+    'encoder.R'
+    'polmineR.semantic-package.R'

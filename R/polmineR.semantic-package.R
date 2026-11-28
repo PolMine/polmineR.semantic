@@ -5,6 +5,6 @@
 #' only to encode queries with a sentence transformer model.
 #'
 #' @keywords internal
-#' @importFrom methods setClass setGeneric setMethod new slot
+#' @importFrom methods setClass setGeneric setMethod new slot slot<- as is
 #' @importClassesFrom polmineR corpus subcorpus subcorpus_bundle
 "_PACKAGE"

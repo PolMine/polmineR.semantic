@@ -1,3 +1,21 @@
 # polmineR.semantic 0.0.0.9000
 
-* Initial package skeleton, splitting semantic search off from polmineR.
+* Semantic search moved from polmineR into this package, so that the Python
+dependency (via reticulate) stays out of polmineR (#307 in polmineR).
+* Draft of semantic search (experimental): S4 class `embeddings` and
+constructor `embeddings()` for vector representations of the regions of an
+s-attribute (e.g. paragraphs), method `semantic_search()` for `corpus`,
+`subcorpus` and `subcorpus_bundle` objects, and class `semantic_hits`, which
+inherits from `subcorpus` and adds the similarity of regions with the query.
+The query can be a character vector (encoded with the model the embeddings were
+computed with, see below), a numeric vector or a subcorpus ("more like this").
+So far, only vectors held in memory are supported (backend "matrix"). Hits can
+be selected by rank with `[[` (e.g. `hits[[1]]` for the best hit), and used as a
+subcorpus.
+* Method `encoder()` for `embeddings`, `corpus` and `character` objects
+(draft): returns an encoder for the model of the embeddings (class
+`sentence_encoder`, inheriting from `encoder`, models of sentence-transformers
+via reticulate). Encoders are functions that encode texts; model, revision and
+prefixes are taken from the embeddings, the revision of a local copy of the
+model is checked. Local models are found via argument `path` or option
+`polmineR.model_dir`.
