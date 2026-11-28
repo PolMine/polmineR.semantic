@@ -457,10 +457,10 @@ setMethod("subset", "semantic_hits", function(x, subset, ...){
 #' @param embeddings An `embeddings` object. Defaults to the embeddings
 #'   declared for the corpus (see [embeddings()]).
 #' @param encoder The `encoder` to encode a `character` query. If `NULL`, the
-#'   function given by option `polmineR.encoder` is used if set, otherwise an
+#'   function given by option `polmineR.semantic.encoder` is used if set, otherwise an
 #'   encoder is created with `encoder(embeddings)` (see [encoder()], e.g. on
-#'   option `polmineR.model_dir`). A custom function set as option
-#'   `polmineR.encoder` is called with arguments `x`, `model`, `revision` and
+#'   option `polmineR.semantic.model_dir`). A custom function set as option
+#'   `polmineR.semantic.encoder` is called with arguments `x`, `model`, `revision` and
 #'   `prefix` and needs to return a `matrix`.
 #' @param exclude_query A `logical` value, whether to exclude the regions of a
 #'   `subcorpus` used as query from the result.
@@ -558,7 +558,7 @@ setMethod("semantic_search", "character", function(.Object, ...){
     v <- colMeans(.get_vectors(embeddings, strucs), na.rm = TRUE)
     attr(v, "strucs") <- strucs
   } else if (is.character(query)){
-    if (is.null(encoder)) encoder <- getOption("polmineR.encoder")
+    if (is.null(encoder)) encoder <- getOption("polmineR.semantic.encoder")
     if (is.null(encoder)) encoder <- polmineR.semantic::encoder(embeddings)
     if (is(encoder, "encoder")){
       # the encoder needs to belong to the vector space of the embeddings

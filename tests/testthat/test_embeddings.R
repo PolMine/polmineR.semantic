@@ -176,14 +176,14 @@ test_that(
 test_that(
   "semantic_search() checks the query",
   {
-    old <- options(polmineR.encoder = NULL)
+    old <- options(polmineR.semantic.encoder = NULL)
     on.exit(options(old))
     # embeddings with backend "matrix" do not state a model
     expect_error(semantic_search("GERMAPARLMINI", query = "Klimaschutz", embeddings = emb), "do not state a model")
     expect_error(semantic_search("GERMAPARLMINI", query = 1:3, embeddings = emb), "dimensions")
 
     # a custom encoder
-    options(polmineR.encoder = function(x, model, revision, ...) m[2L, , drop = FALSE])
+    options(polmineR.semantic.encoder = function(x, model, revision, ...) m[2L, , drop = FALSE])
     hits <- semantic_search("GERMAPARLMINI", query = "Klimaschutz", embeddings = emb, k = 1L)
     expect_identical(slot(hits, "strucs"), 1L)
     expect_identical(slot(hits, "query"), "Klimaschutz")
@@ -237,8 +237,8 @@ test_that(
     expect_true(any(grepl("verified", out)))
     expect_true(any(grepl("loaded on first use", out)))
 
-    # local model found via option polmineR.model_dir
-    old <- options(polmineR.model_dir = dirname(d))
+    # local model found via option polmineR.semantic.model_dir
+    old <- options(polmineR.semantic.model_dir = dirname(d))
     on.exit(options(old))
     expect_identical(slot(encoder(emb_model), "path"), normalizePath(d))
     options(old)

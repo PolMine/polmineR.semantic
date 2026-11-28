@@ -23,7 +23,7 @@ NULL
 #' @section Where the model is loaded from:
 #' 1. A local directory given by argument `path`.
 #' 2. A directory named after the model (e.g. "gbert-large-paraphrase-cosine")
-#'    in the directory given by option `polmineR.model_dir`.
+#'    in the directory given by option `polmineR.semantic.model_dir`.
 #' 3. The cache of the Hugging Face hub, at the revision of the embeddings. The
 #'    model is not downloaded unless `download` is `TRUE` (the model may have
 #'    a size of several gigabytes).
@@ -108,7 +108,7 @@ NULL
 #' @family embeddings
 #' @examples
 #' \dontrun{
-#' options(polmineR.model_dir = "~/Data/embeddings")
+#' options(polmineR.semantic.model_dir = "~/Data/embeddings")
 #' enc <- encoder("GERMAPARL2")
 #' enc
 #' v <- enc("Wir brauchen mehr Klimaschutz.")
@@ -276,7 +276,7 @@ setMethod("show", "encoder", function(object){
 
 
 #' Directory of a local model: argument path, or a directory named after the
-#' model in the directory of option polmineR.model_dir. NA if not available.
+#' model in the directory of option polmineR.semantic.model_dir. NA if not available.
 #' @noRd
 .model_path <- function(path, model){
   if (!is.null(path)){
@@ -284,7 +284,7 @@ setMethod("show", "encoder", function(object){
     if (!dir.exists(path)) stop(sprintf("directory not found: %s", path))
     return(normalizePath(path))
   }
-  model_dir <- getOption("polmineR.model_dir")
+  model_dir <- getOption("polmineR.semantic.model_dir")
   if (!is.null(model_dir)){
     candidate <- file.path(path.expand(model_dir), basename(model))
     if (dir.exists(candidate)) return(normalizePath(candidate))
@@ -400,7 +400,7 @@ setMethod("show", "encoder", function(object){
             paste0(
               "model %s (revision %s) not found in the cache of the Hugging Face hub. ",
               "Download it (e.g. 'hf download %s --revision %s --local-dir <dir>') and ",
-              "set option polmineR.model_dir or argument 'path', or use 'download = TRUE'. ",
+              "set option polmineR.semantic.model_dir or argument 'path', or use 'download = TRUE'. ",
               "Original error: %s"
             ),
             slot(enc, "model"), slot(enc, "revision"),

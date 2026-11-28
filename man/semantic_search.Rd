@@ -56,10 +56,10 @@ length-one \code{character} vector with a corpus ID.}
 declared for the corpus (see \code{\link[=embeddings]{embeddings()}}).}
 
 \item{encoder}{The \code{encoder} to encode a \code{character} query. If \code{NULL}, the
-function given by option \code{polmineR.encoder} is used if set, otherwise an
+function given by option \code{polmineR.semantic.encoder} is used if set, otherwise an
 encoder is created with \code{encoder(embeddings)} (see \code{\link[=encoder]{encoder()}}, e.g. on
-option \code{polmineR.model_dir}). A custom function set as option
-\code{polmineR.encoder} is called with arguments \code{x}, \code{model}, \code{revision} and
+option \code{polmineR.semantic.model_dir}). A custom function set as option
+\code{polmineR.semantic.encoder} is called with arguments \code{x}, \code{model}, \code{revision} and
 \code{prefix} and needs to return a \code{matrix}.}
 
 \item{exclude_query}{A \code{logical} value, whether to exclude the regions of a

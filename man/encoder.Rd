@@ -126,7 +126,7 @@ on OpenMP.}
 \enumerate{
 \item A local directory given by argument \code{path}.
 \item A directory named after the model (e.g. "gbert-large-paraphrase-cosine")
-in the directory given by option \code{polmineR.model_dir}.
+in the directory given by option \code{polmineR.semantic.model_dir}.
 \item The cache of the Hugging Face hub, at the revision of the embeddings. The
 model is not downloaded unless \code{download} is \code{TRUE} (the model may have
 a size of several gigabytes).
@@ -163,7 +163,7 @@ matter.
 
 \examples{
 \dontrun{
-options(polmineR.model_dir = "~/Data/embeddings")
+options(polmineR.semantic.model_dir = "~/Data/embeddings")
 enc <- encoder("GERMAPARL2")
 enc
 v <- enc("Wir brauchen mehr Klimaschutz.")
