@@ -328,3 +328,71 @@ test_that(
     expect_identical(polmineR.semantic:::.local_model_revision(d), NA_character_)
   }
 )
+
+
+test_that(
+  "semantic_search() with several texts or vectors as query",
+  {
+    # an encoder that encodes text "i" as row i of m
+    old <- options(polmineR.semantic.encoder = function(x, ...) m[as.integer(x), , drop = FALSE])
+    on.exit(options(old))
+    v <- slot(emb, "vectors") # normalized
+    q <- m[c(1L, 2L, 3L), ]
+    q <- q / sqrt(rowSums(q^2))
+
+    # mean: one search with the mean of the normalized vectors
+    hits <- semantic_search("GERMAPARLMINI", query = c("1", "2", "3"), embeddings = emb, k = 5L)
+    q_mean <- colMeans(q)
+    sim <- as.vector(v %*% (q_mean / sqrt(sum(q_mean^2))))
+    dt <- as.data.table(hits)
+    expect_identical(dt[["struc"]], order(-sim)[1:5] - 1L)
+    expect_equal(dt[["similarity"]], sort(sim, decreasing = TRUE)[1:5])
+    expect_identical(attr(slot(hits, "query"), "combine"), "mean")
+    out <- capture.output(show(hits), type = "message")
+    expect_true(any(grepl("3 texts (combined: mean)", out, fixed = TRUE)))
+
+    # max: the highest similarity to one of the texts
+    hits <- semantic_search("GERMAPARLMINI", query = c("1", "2", "3"), embeddings = emb, k = 8L, combine = "max")
+    sim <- apply(v %*% t(q), 1L, max)
+    dt <- as.data.table(hits)
+    expect_identical(dt[["struc"]], order(-sim)[1:8] - 1L)
+    expect_equal(dt[["similarity"]], sort(sim, decreasing = TRUE)[1:8])
+    # each text is its own best match
+    expect_true(all(0:2 %in% dt[["struc"]]))
+    expect_equal(dt[["similarity"]][1:3], c(1, 1, 1))
+
+    # a matrix as query is the same as the texts
+    expect_identical(
+      slot(semantic_search("GERMAPARLMINI", query = m[1:3, ], embeddings = emb, k = 8L, combine = "max"), "strucs"),
+      slot(hits, "strucs")
+    )
+    expect_identical(
+      slot(semantic_search("GERMAPARLMINI", query = m[1:3, ], embeddings = emb, k = 5L), "strucs"),
+      slot(semantic_search("GERMAPARLMINI", query = c("1", "2", "3"), embeddings = emb, k = 5L), "strucs")
+    )
+
+    # restricted to a subcorpus, and for each subcorpus of a bundle
+    spd <- corpus("GERMAPARLMINI") |> subset(party == "SPD")
+    spd_hits <- semantic_search(spd, query = c("1", "2"), embeddings = emb, k = 3L, combine = "max")
+    in_spd <- slot(spd, "strucs")
+    sim <- apply(v[in_spd + 1L, ] %*% t(q[1:2, ]), 1L, max)
+    expect_identical(slot(spd_hits, "strucs"), sort(in_spd[order(-sim)[1:3]]))
+    by_party <- corpus("GERMAPARLMINI") |> polmineR::split(s_attribute = "party")
+    bundle_hits <- semantic_search(by_party, query = c("1", "2"), embeddings = emb, k = 2L, combine = "max")
+    expect_identical(
+      slot(bundle_hits[["SPD"]], "strucs"),
+      slot(semantic_search(by_party[["SPD"]], query = c("1", "2"), embeddings = emb, k = 2L, combine = "max"), "strucs")
+    )
+
+    # a single text is not affected by combine
+    expect_identical(
+      slot(semantic_search("GERMAPARLMINI", query = "1", embeddings = emb, k = 5L, combine = "max"), "strucs"),
+      slot(semantic_search("GERMAPARLMINI", query = "1", embeddings = emb, k = 5L), "strucs")
+    )
+
+    expect_error(semantic_search("GERMAPARLMINI", query = c("1", ""), embeddings = emb), "non-empty")
+    expect_error(semantic_search("GERMAPARLMINI", query = c("1", "2"), embeddings = emb, combine = "min"), "should be one of")
+    options(polmineR.semantic.encoder = function(x, ...) m[1L, , drop = FALSE])
+    expect_error(semantic_search("GERMAPARLMINI", query = c("1", "2"), embeddings = emb), "1 vectors for 2 texts")
+  }
+)

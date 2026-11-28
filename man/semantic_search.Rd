@@ -17,6 +17,7 @@ semantic_search(.Object, ...)
   embeddings = NULL,
   encoder = NULL,
   exclude_query = TRUE,
+  combine = c("mean", "max"),
   ...
 )
 
@@ -27,6 +28,7 @@ semantic_search(.Object, ...)
   embeddings = NULL,
   encoder = NULL,
   exclude_query = TRUE,
+  combine = c("mean", "max"),
   ...
 )
 
@@ -37,6 +39,7 @@ semantic_search(.Object, ...)
   embeddings = NULL,
   encoder = NULL,
   exclude_query = TRUE,
+  combine = c("mean", "max"),
   ...
 )
 
@@ -72,6 +75,10 @@ option \code{polmineR.semantic.model_dir}). A custom function set as option
 
 \item{exclude_query}{A \code{logical} value, whether to exclude the regions of a
 \code{subcorpus} used as query from the result.}
+
+\item{combine}{How several texts (or rows of a \code{matrix}) used as query are
+combined: \code{"mean"} (the mean of their vectors) or \code{"max"} (the highest
+similarity to one of them), see details.}
 }
 \value{
 A \code{semantic_hits} object, or a \code{subcorpus_bundle} of
@@ -87,12 +94,25 @@ to the regions fully contained in the subcorpus. Applied to a
 The query can be:
 \itemize{
 \item a \code{character} vector, which is encoded with the model the embeddings were
-computed with (see \code{\link[=encoder]{encoder()}}).
+computed with (see \code{\link[=encoder]{encoder()}}). Several texts (e.g. exemplary
+statements) are combined as given by argument \code{combine}.
 \item a \code{numeric} vector with the same number of dimensions as the embeddings
-(a query that has been encoded already).
+(a query that has been encoded already), or a \code{matrix} with one row for
+each of several queries, combined as given by argument \code{combine}.
 \item a \code{subcorpus} ("more like this"): The query is the mean of the vectors of
 the regions of the subcorpus. No model is required. These regions are
 excluded from the result if \code{exclude_query} is \code{TRUE}.
+}
+
+Several texts or vectors are combined in one of two ways:
+\itemize{
+\item \code{combine = "mean"}: The query is the mean of the (normalized) vectors,
+and one search is performed. This suits variations of one idea (e.g.
+paraphrases), as the mean keeps what the texts have in common. For
+texts on different aspects, the mean may be similar to none of them.
+\item \code{combine = "max"}: Each text is searched, and the similarity of a region
+is its highest similarity to one of the texts. This suits texts on
+different aspects of a topic, each of which yields hits.
 }
 
 With backend "faiss" (see \code{\link[=embeddings]{embeddings()}}), the index returns \code{candidates}

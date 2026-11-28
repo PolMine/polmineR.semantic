@@ -87,6 +87,29 @@ test_that("semantic_search tool with a text query", {
   expect_null(y[["hits"]][["text"]])
 })
 
+test_that("semantic_search tool with several texts as query", {
+  row_encoder <- function(x, ...) m[as.integer(x), , drop = FALSE]
+  tools_rows <- mcp_semantic_tools("GERMAPARLMINI", embeddings = list(GERMAPARLMINI = emb), encoder = row_encoder)
+  for (combine in c("mean", "max")){
+    y <- mcp_call(list(corpus = "GERMAPARLMINI", query = list("1", "2", "3"), combine = combine, k = 6L), tool_list = tools_rows)
+    expect_identical(y[["query"]], c("1", "2", "3"))
+    expect_identical(y[["combine"]], combine)
+    ref <- as.data.table(semantic_search("GERMAPARLMINI", query = m[1:3, ], k = 6L, embeddings = emb, combine = combine))
+    expect_identical(y[["hits"]][["struc"]], ref[["struc"]])
+  }
+  # mean is the default
+  y <- mcp_call(list(corpus = "GERMAPARLMINI", query = list("1", "2"), k = 3L), tool_list = tools_rows)
+  expect_identical(y[["combine"]], "mean")
+
+  expect_match(mcp_call(list(corpus = "GERMAPARLMINI", query = list("1", "2"), combine = "min"), tool_list = tools_rows), "'mean' or 'max'")
+  expect_match(mcp_call(list(corpus = "GERMAPARLMINI", query = as.list(as.character(1:21))), tool_list = tools_rows), "maximum is 20")
+  expect_match(mcp_call(list(corpus = "GERMAPARLMINI", query = list("1", " ")), tool_list = tools_rows), "non-empty")
+  expect_identical(
+    semantic_tools[["semantic_search"]][["inputSchema"]][["properties"]][["combine"]][["enum"]],
+    list("mean", "max")
+  )
+})
+
 test_that("semantic_search tool reports s-attributes of hits", {
   y <- mcp_call(list(corpus = "GERMAPARLMINI", struc = 0L, k = 3L, s_attributes = list("speaker", "party")))
   hits <- y[["hits"]]

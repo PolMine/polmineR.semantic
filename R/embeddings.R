@@ -390,8 +390,18 @@ as.data.table.semantic_hits <- function(x, keep.rownames, sort = TRUE, ...){
 #' @rdname semantic_hits
 setMethod("show", "semantic_hits", function(object){
   q <- slot(object, "query")
-  query <- if (is.character(q)) sprintf('"%s"', q[1]) else
-    if (is(q, "subcorpus")) "subcorpus (more like this)" else "vector"
+  combine <- attr(q, "combine")
+  query <- if (is.character(q) && length(q) > 1L){
+    sprintf('%d texts (combined: %s), "%s", ...', length(q), combine, q[1])
+  } else if (is.character(q)){
+    sprintf('"%s"', q[1])
+  } else if (is(q, "subcorpus")){
+    "subcorpus (more like this)"
+  } else if (is.matrix(q) && nrow(q) > 1L){
+    sprintf("%d vectors (combined: %s)", nrow(q), combine)
+  } else {
+    "vector"
+  }
   sim <- slot(object, "similarity")
   cli_text("{.cls semantic_hits} in corpus {.val {slot(object, 'corpus')}}")
   cli_bullets(
@@ -484,12 +494,24 @@ setMethod("subset", "semantic_hits", function(x, subset, ...){
 #' The query can be:
 #'
 #' - a `character` vector, which is encoded with the model the embeddings were
-#'   computed with (see [encoder()]).
+#'   computed with (see [encoder()]). Several texts (e.g. exemplary
+#'   statements) are combined as given by argument `combine`.
 #' - a `numeric` vector with the same number of dimensions as the embeddings
-#'   (a query that has been encoded already).
+#'   (a query that has been encoded already), or a `matrix` with one row for
+#'   each of several queries, combined as given by argument `combine`.
 #' - a `subcorpus` ("more like this"): The query is the mean of the vectors of
 #'   the regions of the subcorpus. No model is required. These regions are
 #'   excluded from the result if `exclude_query` is `TRUE`.
+#'
+#' Several texts or vectors are combined in one of two ways:
+#'
+#' - `combine = "mean"`: The query is the mean of the (normalized) vectors,
+#'   and one search is performed. This suits variations of one idea (e.g.
+#'   paraphrases), as the mean keeps what the texts have in common. For
+#'   texts on different aspects, the mean may be similar to none of them.
+#' - `combine = "max"`: Each text is searched, and the similarity of a region
+#'   is its highest similarity to one of the texts. This suits texts on
+#'   different aspects of a topic, each of which yields hits.
 #'
 #' With backend "faiss" (see [embeddings()]), the index returns `candidates`
 #' regions, which are rescored with exact vectors. Searching a subcorpus with
@@ -511,6 +533,9 @@ setMethod("subset", "semantic_hits", function(x, subset, ...){
 #'   `prefix` and needs to return a `matrix`.
 #' @param exclude_query A `logical` value, whether to exclude the regions of a
 #'   `subcorpus` used as query from the result.
+#' @param combine How several texts (or rows of a `matrix`) used as query are
+#'   combined: `"mean"` (the mean of their vectors) or `"max"` (the highest
+#'   similarity to one of them), see details.
 #' @param ... Further arguments for backend "faiss":
 #'   - `nprobe`: The number of inverted lists of an IVF index visited (default:
 #'     as stated in `_embeddings.json`, otherwise the default of the index).
@@ -548,20 +573,22 @@ setGeneric("semantic_search", function(.Object, ...) standardGeneric("semantic_s
 
 
 #' @rdname semantic_search
-setMethod("semantic_search", "corpus", function(.Object, query, k = 10L, embeddings = NULL, encoder = NULL, exclude_query = TRUE, ...){
+setMethod("semantic_search", "corpus", function(.Object, query, k = 10L, embeddings = NULL, encoder = NULL, exclude_query = TRUE, combine = c("mean", "max"), ...){
   if (is.null(embeddings)) embeddings <- embeddings(.Object)
+  combine <- match.arg(combine)
   .semantic_search(
-    .Object, query = .query_vector(query, embeddings, encoder), strucs = NULL,
+    .Object, query = .query_vector(query, embeddings, encoder, combine = combine), strucs = NULL,
     k = k, embeddings = embeddings, exclude_query = exclude_query, ...
   )
 })
 
 
 #' @rdname semantic_search
-setMethod("semantic_search", "subcorpus", function(.Object, query, k = 10L, embeddings = NULL, encoder = NULL, exclude_query = TRUE, ...){
+setMethod("semantic_search", "subcorpus", function(.Object, query, k = 10L, embeddings = NULL, encoder = NULL, exclude_query = TRUE, combine = c("mean", "max"), ...){
   if (is.null(embeddings)) embeddings <- embeddings(.Object)
+  combine <- match.arg(combine)
   .semantic_search(
-    .Object, query = .query_vector(query, embeddings, encoder),
+    .Object, query = .query_vector(query, embeddings, encoder, combine = combine),
     strucs = .contained_strucs(.Object, slot(embeddings, "s_attribute")),
     k = k, embeddings = embeddings, exclude_query = exclude_query, ...
   )
@@ -569,10 +596,11 @@ setMethod("semantic_search", "subcorpus", function(.Object, query, k = 10L, embe
 
 
 #' @rdname semantic_search
-setMethod("semantic_search", "subcorpus_bundle", function(.Object, query, k = 10L, embeddings = NULL, encoder = NULL, exclude_query = TRUE, ...){
+setMethod("semantic_search", "subcorpus_bundle", function(.Object, query, k = 10L, embeddings = NULL, encoder = NULL, exclude_query = TRUE, combine = c("mean", "max"), ...){
   if (is.null(embeddings)) embeddings <- embeddings(as(.Object, "corpus"))
+  combine <- match.arg(combine)
   # Encode the query once for all subcorpora.
-  q <- .query_vector(query, embeddings, encoder)
+  q <- .query_vector(query, embeddings, encoder, combine = combine)
   y <- as(as(.Object, "corpus"), "subcorpus_bundle")
   slot(y, "objects") <- lapply(
     slot(.Object, "objects"),
@@ -595,10 +623,12 @@ setMethod("semantic_search", "character", function(.Object, ...){
 })
 
 
-#' Turn a query into a vector. The original query is kept as attribute
-#' "query", the regions of a subcorpus used as query as attribute "strucs".
+#' Turn a query into a vector, or into a matrix with one row for each of
+#' several queries if combine is "max". The original query is kept as
+#' attribute "query" (with attribute "combine" for several queries), the
+#' regions of a subcorpus used as query as attribute "strucs".
 #' @noRd
-.query_vector <- function(query, embeddings, encoder = NULL){
+.query_vector <- function(query, embeddings, encoder = NULL, combine = "mean"){
   if (is(query, "subcorpus")){
     strucs <- .contained_strucs(query, slot(embeddings, "s_attribute"))
     if (length(strucs) == 0L)
@@ -611,6 +641,8 @@ setMethod("semantic_search", "character", function(.Object, ...){
     v <- colMeans(.get_vectors(embeddings, strucs), na.rm = TRUE)
     attr(v, "strucs") <- strucs
   } else if (is.character(query)){
+    if (length(query) == 0L || anyNA(query) || !all(nzchar(trimws(query))))
+      stop("query needs to be one or several non-empty texts")
     if (is.null(encoder)) encoder <- getOption("polmineR.semantic.encoder")
     if (is.null(encoder)) encoder <- polmineR.semantic::encoder(embeddings)
     if (is(encoder, "encoder")){
@@ -631,17 +663,30 @@ setMethod("semantic_search", "character", function(.Object, ...){
     } else {
       stop("encoder needs to be an encoder object or a function")
     }
-    v <- as.numeric(if (is.matrix(v)) v[1L, ] else v)
+    v <- if (is.matrix(v)) v else matrix(as.numeric(v), nrow = 1L)
+    if (nrow(v) != length(query))
+      stop(sprintf("the encoder returned %d vectors for %d texts", nrow(v), length(query)))
   } else if (is.numeric(query)){
-    v <- as.numeric(query)
+    v <- if (is.matrix(query)) query else as.numeric(query)
+    if (is.matrix(v) && nrow(v) == 0L) stop("query matrix has no rows")
   } else {
-    stop("query needs to be a character vector, a numeric vector or a subcorpus")
+    stop("query needs to be a character vector, a numeric vector or matrix, or a subcorpus")
   }
 
-  if (length(v) != slot(embeddings, "dim"))
-    stop(sprintf("query has %d dimensions, embeddings have %d", length(v), slot(embeddings, "dim")))
   strucs <- attr(v, "strucs")
-  if (slot(embeddings, "normalized")) v <- v / sqrt(sum(v^2))
+  v <- if (is.matrix(v)) unname(v) else matrix(as.numeric(v), nrow = 1L)
+  storage.mode(v) <- "double"
+  if (ncol(v) != slot(embeddings, "dim"))
+    stop(sprintf("query has %d dimensions, embeddings have %d", ncol(v), slot(embeddings, "dim")))
+  normalized <- slot(embeddings, "normalized")
+  if (normalized) v <- v / sqrt(rowSums(v^2))
+
+  several <- nrow(v) > 1L
+  if (!several || combine == "mean"){
+    v <- colMeans(v)
+    if (normalized && several) v <- v / sqrt(sum(v^2))
+  }
+  if (several) attr(query, "combine") <- combine
   attr(v, "strucs") <- strucs
   attr(v, "query") <- query
   v
@@ -728,16 +773,50 @@ setMethod("semantic_search", "character", function(.Object, ...){
 }
 
 
+#' Search with several query vectors (rows of Q), the similarity of a region
+#' being its highest similarity to one of them. The union of the hits of the
+#' queries contains the k regions with the highest similarities, which are
+#' rescored with all queries if the vectors are available.
+#' @noRd
+.search_max <- function(embeddings, Q, strucs, k, exclude = NULL, ...){
+  results <- lapply(
+    seq_len(nrow(Q)),
+    function(i) .search_backend(embeddings, q = Q[i, ], strucs = strucs, k = k, exclude = exclude, ...)
+  )
+  exact <- all(vapply(results, function(r) isTRUE(r[["exact"]]), logical(1)))
+  hits <- do.call(rbind, lapply(results, `[[`, "hits"))
+  if (nrow(hits) == 0L) return(list(hits = hits, exact = exact))
+
+  labels <- unique(hits[["struc"]])
+  if (exact){
+    sim <- .get_vectors(embeddings, labels) %*% t(Q)
+    sim <- apply(sim, 1L, max)
+    ok <- !is.na(sim)
+    labels <- labels[ok]
+    sim <- sim[ok]
+  } else {
+    # approximate similarities: the highest one reported for a region
+    sim <- as.vector(tapply(hits[["similarity"]], factor(hits[["struc"]], levels = labels), max))
+  }
+  top <- order(-sim)[seq_len(min(k, length(sim)))]
+  list(hits = data.table(struc = labels[top], similarity = sim[top]), exact = exact)
+}
+
+
 #' @importFrom RcppCWB get_region_matrix
 #' @noRd
 .semantic_search <- function(x, query, strucs, k, embeddings, exclude_query, ...){
   k <- as.integer(k)
   excl <- if (exclude_query) attr(query, "strucs") else NULL
 
-  result <- .search_backend(
-    embeddings, q = as.numeric(query), strucs = strucs, k = k, exclude = excl,
-    ...
-  )
+  result <- if (is.matrix(query)){
+    .search_max(embeddings, Q = query, strucs = strucs, k = k, exclude = excl, ...)
+  } else {
+    .search_backend(
+      embeddings, q = as.numeric(query), strucs = strucs, k = k, exclude = excl,
+      ...
+    )
+  }
   # Corpus order, as expected by methods for subcorpora
   hits <- result[["hits"]]
   hits <- hits[order(hits[["struc"]])]

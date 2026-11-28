@@ -1,5 +1,11 @@
-# polmineR.semantic 0.0.0.9000-9004
+# polmineR.semantic 0.0.0.9000-9005
 
+* `semantic_search()` accepts several texts (e.g. exemplary statements) or a
+matrix of vectors as query, combined as given by the new argument `combine`:
+`"mean"` (one search with the mean of the vectors) or `"max"` (the highest
+similarity to one of the queries). Previously, only the first of several texts
+was used. The MCP tool `semantic_search` accepts an array of texts and argument
+`combine` as well.
 * If the environment variable `POLMINER_SEMANTIC_MODEL_DIR` is set (e.g. in
 `.Renviron` or in the configuration of an MCP server), option
 `polmineR.semantic.model_dir` is set to it when the package is loaded, unless

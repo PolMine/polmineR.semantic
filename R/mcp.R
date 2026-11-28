@@ -11,9 +11,11 @@ NULL
 #'
 #' The tool takes one of three queries:
 #'
-#' - `query`: A text (e.g. a sentence), encoded with the model the embeddings
-#'   were computed with (see [encoder()]). This requires Python and the model
-#'   on the machine running the server.
+#' - `query`: A text (e.g. a sentence) or several texts (e.g. exemplary
+#'   statements, combined as given by argument `combine`, see
+#'   [semantic_search()]), encoded with the model the embeddings were computed
+#'   with (see [encoder()]). This requires Python and the model on the machine
+#'   running the server.
 #' - `struc`: A region of the corpus, given by its struc number (e.g. a hit of
 #'   a previous search): "more like this".
 #' - `like`: A subcorpus, defined as argument `subset` of the tools of
@@ -112,7 +114,7 @@ mcp_semantic_tools <- function(corpora, embeddings = NULL, encoder = NULL, verbo
   )
 
   query_types <- c(
-    if (text_queries) "'query' (a text)",
+    if (text_queries) "'query' (a text or several texts)",
     "'struc' (a region, e.g. a hit of a previous search)",
     "'like' (a subcorpus)"
   )
@@ -120,11 +122,25 @@ mcp_semantic_tools <- function(corpora, embeddings = NULL, encoder = NULL, verbo
   properties <- list(
     corpus = mcp_schema_corpus(names(emb)),
     query = if (text_queries) list(
-      type = "string",
+      anyOf = list(
+        list(type = "string"),
+        list(type = "array", items = list(type = "string"), minItems = 1L, maxItems = 20L)
+      ),
       description = paste(
         "A text (e.g. a sentence or a short passage) stating what to find, in",
-        "the language of the corpus. Regions are found by meaning, so they do",
-        "not need to share words with the query."
+        "the language of the corpus, or an array of up to 20 texts (e.g.",
+        "exemplary statements), combined as given by 'combine'. Regions are",
+        "found by meaning, so they do not need to share words with the query."
+      )
+    ),
+    combine = if (text_queries) list(
+      type = "string", enum = list("mean", "max"), default = "mean",
+      description = paste(
+        "How several texts in 'query' are combined. 'mean': one search with",
+        "the mean of their vectors, for variations of one idea (e.g.",
+        "paraphrases of a statement). 'max': a region's similarity is its",
+        "highest similarity to one of the texts, for texts on different",
+        "aspects of a topic (each aspect yields hits)."
       )
     ),
     struc = list(
@@ -192,10 +208,15 @@ mcp_semantic_tools <- function(corpora, embeddings = NULL, encoder = NULL, verbo
         if (!text_queries)
           stop("text queries are not available on this server, use 'struc' or 'like' (more like this)")
         query <- mcp_arg_chr(args, "query")
-        if (length(query) != 1L || !nzchar(trimws(query)))
-          stop("'query' needs to be a non-empty string")
+        if (length(query) == 0L || !all(nzchar(trimws(query))))
+          stop("'query' needs to be a non-empty string or an array of non-empty strings")
+        if (length(query) > 20L)
+          stop(sprintf("'query' has %d texts, the maximum is 20", length(query)))
+        combine <- mcp_arg_chr(args, "combine", default = "mean")
+        if (length(combine) != 1L || !combine %in% c("mean", "max"))
+          stop("'combine' needs to be 'mean' or 'max'")
         enc <- get_encoder(id)
-        query_info <- list(query = query)
+        query_info <- if (length(query) > 1L) list(query = query, combine = combine) else list(query = query)
       } else if (given[["struc"]]){
         struc <- mcp_arg_int(args, "struc", default = NULL)
         query <- .region_subcorpus(x, s_attribute = s_attr, struc = struc)
@@ -217,7 +238,8 @@ mcp_semantic_tools <- function(corpora, embeddings = NULL, encoder = NULL, verbo
 
       hits <- semantic_search(
         x, query = query, k = mcp_arg_int(args, "k", default = 10L, max = 50L),
-        embeddings = e, encoder = enc
+        embeddings = e, encoder = enc,
+        combine = if (given[["query"]]) combine else "mean"
       )
       c(
         list(corpus = id, region = s_attr),

@@ -39,9 +39,11 @@ that are similar in meaning to a query.
 \details{
 The tool takes one of three queries:
 \itemize{
-\item \code{query}: A text (e.g. a sentence), encoded with the model the embeddings
-were computed with (see \code{\link[=encoder]{encoder()}}). This requires Python and the model
-on the machine running the server.
+\item \code{query}: A text (e.g. a sentence) or several texts (e.g. exemplary
+statements, combined as given by argument \code{combine}, see
+\code{\link[=semantic_search]{semantic_search()}}), encoded with the model the embeddings were computed
+with (see \code{\link[=encoder]{encoder()}}). This requires Python and the model on the machine
+running the server.
 \item \code{struc}: A region of the corpus, given by its struc number (e.g. a hit of
 a previous search): "more like this".
 \item \code{like}: A subcorpus, defined as argument \code{subset} of the tools of
