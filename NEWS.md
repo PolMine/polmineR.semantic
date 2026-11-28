@@ -1,5 +1,8 @@
-# polmineR.semantic 0.0.0.9000-9002
+# polmineR.semantic 0.0.0.9000-9003
 
+* New function `mcp_semantic_tools()` offers semantic search as a tool of the
+MCP server of polmineR (`mcp_server()`, `mcp_http_server()`, argument `tools`),
+with a text, a region (struc) or a subcorpus as query.
 * New vignette "Semantic search with polmineR.semantic", using the paragraph
 embeddings of GermaParl2: encoder, search in the corpus and in subcorpora, more
 like this, bundles, exact and approximate similarities. The code is evaluated if
