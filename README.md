@@ -16,3 +16,11 @@ remotes::install_github("PolMine/polmineR.semantic")
 ```
 
 Encoding queries requires a Python environment with `sentence-transformers`.
+
+The "faiss" backend for large corpora requires [RcppFAISS](https://github.com/PolMine/RcppFAISS)
+(compiled against an installation of FAISS) and [arrow](https://arrow.apache.org/docs/r/):
+
+```r
+remotes::install_github("PolMine/RcppFAISS")
+install.packages("arrow")
+```

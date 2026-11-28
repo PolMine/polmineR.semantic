@@ -3,10 +3,19 @@
 #' An `embeddings` object describes vector representations (embeddings) of the
 #' regions of a structural attribute (such as paragraphs `p`) of a corpus, and
 #' how to access them. It is a handle and does not necessarily hold the
-#' vectors: For a large corpus, they are stored in Parquet files or a search
-#' index (backends "parquet" and "faiss", not yet implemented), described by a
+#' vectors: For a large corpus, they are stored in files (Arrow IPC or
+#' Parquet) and searched with a FAISS index (backend "faiss"), described by a
 #' file `_embeddings.json`. For small corpora and tests, the vectors can be
-#' kept in memory as a `matrix` (backend "matrix").
+#' kept in memory as a `matrix` (backend "matrix"). Searching vector files
+#' without an index (backend "parquet") is not yet implemented.
+#'
+#' With backend "faiss", the index finds candidates, which are rescored with
+#' the exact vectors of the dataset the index was built from (field
+#' `source`/`dataset` of `_embeddings.json`, or argument `dataset`). Rescoring
+#' requires random access to vectors: Arrow IPC files (uncompressed) are
+#' memory-mapped and fast, Parquet files work, but are slow. If the vectors
+#' are not available, similarities are the approximations of the index. The
+#' packages 'RcppFAISS' and 'arrow' are required.
 #'
 #' The class inherits from the `corpus` class. Embeddings refer to regions of
 #' one specific build of a corpus: Region numbers (strucs) change when a corpus
@@ -14,8 +23,8 @@
 #' checks that the corpus version recorded in `_embeddings.json` matches the
 #' version of the corpus.
 #'
-#' Search indexes are not stored in a slot, but kept in a cache within the
-#' package (not yet implemented), so that `embeddings` objects can be
+#' Search indexes and memory-mapped vector files are not stored in a slot, but
+#' kept in a cache within the package, so that `embeddings` objects can be
 #' serialized.
 #'
 #' @slot s_attribute A length-one `character` vector, the s-attribute whose
@@ -37,11 +46,18 @@
 #'   only).
 #' @slot vector_strucs An `integer` vector, the struc numbers of the rows of
 #'   slot `vectors`.
+#' @slot dataset A length-one `character` vector, the directory of the vector
+#'   files used for exact similarities (backend "faiss"), or `NA`.
 #' @param .Object A `corpus` object, or a length-one `character` vector with
 #'   the ID of a corpus.
 #' @param path The directory with the file `_embeddings.json`. If `NULL`, the
 #'   directory is taken from the corpus property "embeddings" (path relative to
 #'   the data directory of the corpus).
+#' @param dataset The directory of the vector files used to rescore the
+#'   candidates of a FAISS index (with a file `_embeddings.json` listing the
+#'   files). If `NULL`, the directory is taken from field `source`/`dataset`
+#'   of `_embeddings.json` (relative paths are relative to `path`). Use
+#'   `dataset = NA` to rely on the approximate similarities of the index.
 #' @param vectors A `matrix` with vectors (one row per region) to create an
 #'   `embeddings` object with the backend "matrix".
 #' @param strucs An `integer` vector, the struc numbers of the rows of
@@ -80,7 +96,8 @@ setClass(
     path = "character",
     spec = "list",
     vectors = "matrix",
-    vector_strucs = "integer"
+    vector_strucs = "integer",
+    dataset = "character"
   ),
   contains = "corpus",
   validity = function(object){
@@ -129,7 +146,8 @@ setGeneric("embeddings", function(.Object, ...) standardGeneric("embeddings"))
 
 #' @rdname embeddings
 setMethod("embeddings", "corpus", function(
-    .Object, path = NULL, vectors = NULL, strucs = NULL, s_attribute = NULL,
+    .Object, path = NULL, dataset = NULL, vectors = NULL, strucs = NULL,
+    s_attribute = NULL,
     model = NA_character_, model_revision = NA_character_, normalize = TRUE,
     ...
   ){
@@ -143,7 +161,7 @@ setMethod("embeddings", "corpus", function(
       )
     )
   }
-  .embeddings_spec(x, path = path)
+  .embeddings_spec(x, path = path, dataset = dataset)
 })
 
 
@@ -158,16 +176,28 @@ setMethod("embeddings", "character", function(.Object, ...){
 setMethod("show", "embeddings", function(object){
   cli_text("{.cls embeddings} of corpus {.val {slot(object, 'corpus')}}")
   version <- corpus_property(slot(object, "corpus"), registry = slot(object, "registry_dir"), property = "version")
-  cli_bullets(
-    c(
-      "*" = "Corpus version: {if (is.na(version)) 'not available' else version}",
-      "*" = "Regions of s-attribute: {.val {slot(object, 's_attribute')}}",
-      "*" = "Model: {slot(object, 'model')} (revision {slot(object, 'model_revision')})",
-      "*" = "Dimensions: {slot(object, 'dim')}",
-      "*" = "Backend: {slot(object, 'backend')}",
-      "*" = "Number of regions: {length(object)}"
-    )
+  backend <- slot(object, "backend")
+  if (backend == "faiss"){
+    index <- slot(object, "spec")[["index"]]
+    backend <- sprintf("faiss (%s)", index[["type"]])
+  }
+  bullets <- c(
+    "*" = "Corpus version: {if (is.na(version)) 'not available' else version}",
+    "*" = "Regions of s-attribute: {.val {slot(object, 's_attribute')}}",
+    "*" = "Model: {slot(object, 'model')} (revision {slot(object, 'model_revision')})",
+    "*" = "Dimensions: {slot(object, 'dim')}",
+    "*" = "Backend: {backend}",
+    "*" = "Number of regions: {length(object)}"
   )
+  if (slot(object, "backend") == "faiss"){
+    dataset <- slot(object, "dataset")
+    bullets <- c(
+      bullets,
+      "*" = if (is.na(dataset)) "Exact vectors: not available (approximate similarities)"
+        else "Exact vectors: {dataset}"
+    )
+  }
+  cli_bullets(bullets)
   invisible(object)
 })
 
@@ -220,7 +250,8 @@ setMethod("length", "embeddings", function(x){
     path = NA_character_,
     spec = list(),
     vectors = vectors,
-    vector_strucs = as.integer(strucs)
+    vector_strucs = as.integer(strucs),
+    dataset = NA_character_
   )
   y
 }
@@ -228,7 +259,7 @@ setMethod("length", "embeddings", function(x){
 
 #' @importFrom jsonlite read_json
 #' @noRd
-.embeddings_spec <- function(x, path){
+.embeddings_spec <- function(x, path, dataset = NULL){
   if (is.null(path)){
     property <- corpus_property(slot(x, "corpus"), registry = slot(x, "registry_dir"), property = "embeddings")
     if (is.na(property)){
@@ -255,7 +286,16 @@ setMethod("length", "embeddings", function(x){
       )
     )
 
-  backend <- if (!is.null(spec[["index"]])) "faiss" else "parquet"
+  path <- normalizePath(path)
+  if (!is.null(spec[["index"]])){
+    backend <- "faiss"
+    .check_index_spec(spec)
+    dataset <- .resolve_dataset(spec, path = path, dataset = dataset)
+  } else {
+    # The vector files are described by the _embeddings.json in path.
+    backend <- "parquet"
+    dataset <- path
+  }
 
   new(
     "embeddings",
@@ -270,7 +310,8 @@ setMethod("length", "embeddings", function(x){
     path = path,
     spec = spec,
     vectors = matrix(numeric(), ncol = as.integer(spec[["dim"]])),
-    vector_strucs = integer()
+    vector_strucs = integer(),
+    dataset = dataset
   )
 }
 
@@ -450,6 +491,12 @@ setMethod("subset", "semantic_hits", function(x, subset, ...){
 #'   the regions of the subcorpus. No model is required. These regions are
 #'   excluded from the result if `exclude_query` is `TRUE`.
 #'
+#' With backend "faiss" (see [embeddings()]), the index returns `candidates`
+#' regions, which are rescored with exact vectors. Searching a subcorpus with
+#' no more than `exhaustive` regions, the vectors of all its regions are scored
+#' and the index is not used. Similarities are exact unless the vectors are not
+#' available (slot `exact` of the result).
+#'
 #' @param .Object A `corpus`, `subcorpus` or `subcorpus_bundle` object, or a
 #'   length-one `character` vector with a corpus ID.
 #' @param query The query, see details.
@@ -464,7 +511,13 @@ setMethod("subset", "semantic_hits", function(x, subset, ...){
 #'   `prefix` and needs to return a `matrix`.
 #' @param exclude_query A `logical` value, whether to exclude the regions of a
 #'   `subcorpus` used as query from the result.
-#' @param ... Further arguments.
+#' @param ... Further arguments for backend "faiss":
+#'   - `nprobe`: The number of inverted lists of an IVF index visited (default:
+#'     as stated in `_embeddings.json`, otherwise the default of the index).
+#'   - `candidates`: The number of candidates rescored with exact vectors
+#'     (default: `max(100, 10 * k)`).
+#'   - `exhaustive`: The maximum number of regions of a subcorpus that are
+#'     scored without the index (default: 20000).
 #' @return A `semantic_hits` object, or a `subcorpus_bundle` of
 #'   `semantic_hits` objects for a `subcorpus_bundle`.
 #' @exportMethod semantic_search
@@ -499,7 +552,7 @@ setMethod("semantic_search", "corpus", function(.Object, query, k = 10L, embeddi
   if (is.null(embeddings)) embeddings <- embeddings(.Object)
   .semantic_search(
     .Object, query = .query_vector(query, embeddings, encoder), strucs = NULL,
-    k = k, embeddings = embeddings, exclude_query = exclude_query
+    k = k, embeddings = embeddings, exclude_query = exclude_query, ...
   )
 })
 
@@ -510,7 +563,7 @@ setMethod("semantic_search", "subcorpus", function(.Object, query, k = 10L, embe
   .semantic_search(
     .Object, query = .query_vector(query, embeddings, encoder),
     strucs = .contained_strucs(.Object, slot(embeddings, "s_attribute")),
-    k = k, embeddings = embeddings, exclude_query = exclude_query
+    k = k, embeddings = embeddings, exclude_query = exclude_query, ...
   )
 })
 
@@ -527,7 +580,7 @@ setMethod("semantic_search", "subcorpus_bundle", function(.Object, query, k = 10
       .semantic_search(
         sc, query = q,
         strucs = .contained_strucs(sc, slot(embeddings, "s_attribute")),
-        k = k, embeddings = embeddings, exclude_query = exclude_query
+        k = k, embeddings = embeddings, exclude_query = exclude_query, ...
       )
     }
   )
@@ -628,18 +681,30 @@ setMethod("semantic_search", "character", function(.Object, ...){
     matrix = slot(embeddings, "vectors")[
       match(strucs, slot(embeddings, "vector_strucs")), , drop = FALSE
     ],
+    faiss = ,
+    parquet = {
+      dataset <- slot(embeddings, "dataset")
+      if (is.na(dataset))
+        stop("the vectors of the embeddings are not available (see argument 'dataset' of embeddings())")
+      .read_vectors(dataset, strucs = strucs, dim = slot(embeddings, "dim"))
+    },
     stop(sprintf("backend '%s' not yet implemented", slot(embeddings, "backend")))
   )
 }
 
 
-#' Search the k regions most similar to vector q. Returns a data.table with
-#' columns struc and similarity.
+#' Search the k regions most similar to vector q, restricted to strucs (if not
+#' NULL), without the regions in exclude. Returns a list with a data.table
+#' (columns struc and similarity) and whether similarities are exact.
 #' @noRd
-.search_backend <- function(embeddings, q, strucs, k){
+.search_backend <- function(embeddings, q, strucs, k, exclude = NULL, ...){
   switch(
     slot(embeddings, "backend"),
     matrix = {
+      if (!is.null(exclude)){
+        if (is.null(strucs)) strucs <- slot(embeddings, "vector_strucs")
+        strucs <- setdiff(strucs, exclude)
+      }
       rows <- if (is.null(strucs)){
         seq_len(nrow(slot(embeddings, "vectors")))
       } else {
@@ -648,14 +713,16 @@ setMethod("semantic_search", "character", function(.Object, ...){
       }
       sim <- as.vector(slot(embeddings, "vectors")[rows, , drop = FALSE] %*% q)
       top <- order(-sim)[seq_len(min(k, length(sim)))]
-      data.table(
-        struc = slot(embeddings, "vector_strucs")[rows][top],
-        similarity = sim[top]
+      list(
+        hits = data.table(
+          struc = slot(embeddings, "vector_strucs")[rows][top],
+          similarity = sim[top]
+        ),
+        exact = TRUE
       )
     },
+    faiss = .search_faiss(embeddings, q = q, strucs = strucs, k = k, exclude = exclude, ...),
     # "parquet": exhaustive search over the vectors, partition by partition
-    # "faiss": IVF-PQ index with ID filter for large subsets, exhaustive
-    #   scoring for small subsets, exact rescoring of candidates
     stop(sprintf("backend '%s' not yet implemented", slot(embeddings, "backend")))
   )
 }
@@ -663,16 +730,16 @@ setMethod("semantic_search", "character", function(.Object, ...){
 
 #' @importFrom RcppCWB get_region_matrix
 #' @noRd
-.semantic_search <- function(x, query, strucs, k, embeddings, exclude_query){
+.semantic_search <- function(x, query, strucs, k, embeddings, exclude_query, ...){
   k <- as.integer(k)
   excl <- if (exclude_query) attr(query, "strucs") else NULL
-  if (!is.null(excl)){
-    if (is.null(strucs)) strucs <- slot(embeddings, "vector_strucs")
-    strucs <- setdiff(strucs, excl)
-  }
 
-  hits <- .search_backend(embeddings, q = as.numeric(query), strucs = strucs, k = k)
+  result <- .search_backend(
+    embeddings, q = as.numeric(query), strucs = strucs, k = k, exclude = excl,
+    ...
+  )
   # Corpus order, as expected by methods for subcorpora
+  hits <- result[["hits"]]
   hits <- hits[order(hits[["struc"]])]
 
   s_attr <- slot(embeddings, "s_attribute")
@@ -699,7 +766,7 @@ setMethod("semantic_search", "character", function(.Object, ...){
     query = attr(query, "query"),
     model = paste(slot(embeddings, "model"), slot(embeddings, "model_revision"), sep = "@"),
     k = k,
-    exact = TRUE
+    exact = result[["exact"]]
   )
   slot(y, "size") <- if (nrow(cpos) > 0L) as.integer(sum(cpos[, 2] - cpos[, 1] + 1L)) else 0L
   y

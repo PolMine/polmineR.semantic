@@ -1,5 +1,14 @@
-# polmineR.semantic 0.0.0.9000
+# polmineR.semantic 0.0.0.9000-9001
 
+* Backend "faiss" for `embeddings` objects: `semantic_search()` finds
+candidates with a FAISS index (via RcppFAISS, memory-mapped), which are rescored
+with the exact vectors of the dataset the index was built from (field
+`source`/`dataset` of `_embeddings.json`, or new argument `dataset` of
+`embeddings()`). Vectors are read from Arrow IPC files (memory-mapped, fast) or
+Parquet files (slow). Subcorpora with no more than `exhaustive` regions are
+scored without the index. Without vectors, similarities are the approximations
+of the index (slot `exact` of `semantic_hits`). New arguments `nprobe`,
+`candidates` and `exhaustive` of `semantic_search()`.
 * Semantic search moved from polmineR into this package, so that the Python
 dependency (via reticulate) stays out of polmineR (#307 in polmineR).
 * Options are renamed from `polmineR.encoder` and `polmineR.model_dir` to

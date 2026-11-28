@@ -1,7 +1,7 @@
 Package: polmineR.semantic
 Type: Package
 Title: Semantic Search for 'polmineR'
-Version: 0.0.0.9000
+Version: 0.0.0.9001
 Date: 2026-11-28
 Authors@R: c(
   person("Andreas", "Blaette", role = c("aut", "cre"), email = "andreas.blaette@uni-due.de", comment = c(ORCID = "0000-0001-8970-8010"))
@@ -16,12 +16,15 @@ Depends:
     polmineR
 Imports:
     methods,
+    tools,
     RcppCWB (>= 0.6.2),
     data.table,
     cli,
     jsonlite
 Suggests:
     reticulate,
+    RcppFAISS,
+    arrow,
     testthat (>= 3.0.0)
 License: GPL-3
 URL: https://github.com/PolMine/polmineR.semantic
@@ -33,4 +36,5 @@ Config/roxygen2/version: 8.0.0
 Collate: 
     'embeddings.R'
     'encoder.R'
+    'faiss.R'
     'polmineR.semantic-package.R'

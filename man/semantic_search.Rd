@@ -46,7 +46,15 @@ semantic_search(.Object, ...)
 \item{.Object}{A \code{corpus}, \code{subcorpus} or \code{subcorpus_bundle} object, or a
 length-one \code{character} vector with a corpus ID.}
 
-\item{...}{Further arguments.}
+\item{...}{Further arguments for backend "faiss":
+\itemize{
+\item \code{nprobe}: The number of inverted lists of an IVF index visited (default:
+as stated in \verb{_embeddings.json}, otherwise the default of the index).
+\item \code{candidates}: The number of candidates rescored with exact vectors
+(default: \code{max(100, 10 * k)}).
+\item \code{exhaustive}: The maximum number of regions of a subcorpus that are
+scored without the index (default: 20000).
+}}
 
 \item{query}{The query, see details.}
 
@@ -86,6 +94,12 @@ computed with (see \code{\link[=encoder]{encoder()}}).
 the regions of the subcorpus. No model is required. These regions are
 excluded from the result if \code{exclude_query} is \code{TRUE}.
 }
+
+With backend "faiss" (see \code{\link[=embeddings]{embeddings()}}), the index returns \code{candidates}
+regions, which are rescored with exact vectors. Searching a subcorpus with
+no more than \code{exhaustive} regions, the vectors of all its regions are scored
+and the index is not used. Similarities are exact unless the vectors are not
+available (slot \code{exact} of the result).
 }
 \examples{
 use("polmineR")

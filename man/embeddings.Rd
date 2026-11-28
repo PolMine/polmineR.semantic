@@ -15,6 +15,7 @@ embeddings(.Object, ...)
 \S4method{embeddings}{corpus}(
   .Object,
   path = NULL,
+  dataset = NULL,
   vectors = NULL,
   strucs = NULL,
   s_attribute = NULL,
@@ -40,6 +41,12 @@ the ID of a corpus.}
 directory is taken from the corpus property "embeddings" (path relative to
 the data directory of the corpus).}
 
+\item{dataset}{The directory of the vector files used to rescore the
+candidates of a FAISS index (with a file \verb{_embeddings.json} listing the
+files). If \code{NULL}, the directory is taken from field \code{source}/\code{dataset}
+of \verb{_embeddings.json} (relative paths are relative to \code{path}). Use
+\code{dataset = NA} to rely on the approximate similarities of the index.}
+
 \item{vectors}{A \code{matrix} with vectors (one row per region) to create an
 \code{embeddings} object with the backend "matrix".}
 
@@ -59,20 +66,29 @@ the data directory of the corpus).}
 An \code{embeddings} object describes vector representations (embeddings) of the
 regions of a structural attribute (such as paragraphs \code{p}) of a corpus, and
 how to access them. It is a handle and does not necessarily hold the
-vectors: For a large corpus, they are stored in Parquet files or a search
-index (backends "parquet" and "faiss", not yet implemented), described by a
+vectors: For a large corpus, they are stored in files (Arrow IPC or
+Parquet) and searched with a FAISS index (backend "faiss"), described by a
 file \verb{_embeddings.json}. For small corpora and tests, the vectors can be
-kept in memory as a \code{matrix} (backend "matrix").
+kept in memory as a \code{matrix} (backend "matrix"). Searching vector files
+without an index (backend "parquet") is not yet implemented.
 }
 \details{
+With backend "faiss", the index finds candidates, which are rescored with
+the exact vectors of the dataset the index was built from (field
+\code{source}/\code{dataset} of \verb{_embeddings.json}, or argument \code{dataset}). Rescoring
+requires random access to vectors: Arrow IPC files (uncompressed) are
+memory-mapped and fast, Parquet files work, but are slow. If the vectors
+are not available, similarities are the approximations of the index. The
+packages 'RcppFAISS' and 'arrow' are required.
+
 The class inherits from the \code{corpus} class. Embeddings refer to regions of
 one specific build of a corpus: Region numbers (strucs) change when a corpus
 is rebuilt with a different segmentation. The validity method therefore
 checks that the corpus version recorded in \verb{_embeddings.json} matches the
 version of the corpus.
 
-Search indexes are not stored in a slot, but kept in a cache within the
-package (not yet implemented), so that \code{embeddings} objects can be
+Search indexes and memory-mapped vector files are not stored in a slot, but
+kept in a cache within the package, so that \code{embeddings} objects can be
 serialized.
 }
 \section{Slots}{
@@ -107,6 +123,9 @@ only).}
 
 \item{\code{vector_strucs}}{An \code{integer} vector, the struc numbers of the rows of
 slot \code{vectors}.}
+
+\item{\code{dataset}}{A length-one \code{character} vector, the directory of the vector
+files used for exact similarities (backend "faiss"), or \code{NA}.}
 }}
 
 \examples{
