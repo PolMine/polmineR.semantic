@@ -1,5 +1,10 @@
-# polmineR.semantic 0.0.0.9000-9001
+# polmineR.semantic 0.0.0.9000-9002
 
+* New vignette "Semantic search with polmineR.semantic", using the paragraph
+embeddings of GermaParl2: encoder, search in the corpus and in subcorpora, more
+like this, bundles, exact and approximate similarities. The code is evaluated if
+GermaParl2 with its embeddings is available, text queries if the Python
+environment and the model are available as well.
 * Backend "faiss" for `embeddings` objects: `semantic_search()` finds
 candidates with a FAISS index (via RcppFAISS, memory-mapped), which are rescored
 with the exact vectors of the dataset the index was built from (field
