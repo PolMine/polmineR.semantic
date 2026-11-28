@@ -12,6 +12,12 @@ vignette: >
 # vignette (Sys.setLanguage() also resets the cache of translated messages).
 invisible(Sys.setLanguage("en"))
 
+# PyTorch writes a cache to the temporary directory of the system (directory
+# "torchinductor_<user>"). It is moved to the temporary directory of the R
+# session, which is removed at the end of the session. Python reads the
+# variable when it starts, so it is set before reticulate starts Python.
+Sys.setenv(TORCHINDUCTOR_CACHE_DIR = file.path(tempdir(), "torchinductor"))
+
 # Paths of the Python environment and of the local copy of the model, adapt
 # to your installation.
 venv <- "~/Data/embeddings/venv"
