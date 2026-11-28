@@ -1,0 +1,32 @@
+Package: polmineR.semantic
+Type: Package
+Title: Semantic Search for 'polmineR'
+Version: 0.0.0.9000
+Date: 2026-11-28
+Authors@R: c(
+  person("Andreas", "Blaette", role = c("aut", "cre"), email = "andreas.blaette@uni-due.de", comment = c(ORCID = "0000-0001-8970-8010"))
+  )
+Description: Embedding-based semantic search for corpora indexed with the
+    Corpus Workbench ('CWB', <https://cwb.sourceforge.io>) and analysed
+    with 'polmineR'. Precomputed embeddings for structural units of a corpus
+    are matched with queries encoded by a sentence transformer model that is
+    accessed via 'reticulate'.
+Depends:
+    R (>= 3.5.0)
+Imports:
+    methods,
+    polmineR,
+    RcppCWB (>= 0.6.2),
+    data.table,
+    cli,
+    jsonlite
+Suggests:
+    reticulate,
+    testthat (>= 3.0.0)
+License: GPL-3
+URL: https://github.com/PolMine/polmineR.semantic
+BugReports: https://github.com/PolMine/polmineR.semantic/issues
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.0.0
