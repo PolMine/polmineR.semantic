@@ -12,7 +12,7 @@ Description: Embedding-based semantic search for corpora indexed with the
     are matched with queries encoded by a sentence transformer model that is
     accessed via 'reticulate'.
 Depends:
-    R (>= 3.5.0),
+    R (>= 4.2.0),
     polmineR
 Imports:
     methods,
