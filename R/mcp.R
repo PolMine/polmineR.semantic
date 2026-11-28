@@ -134,13 +134,16 @@ mcp_semantic_tools <- function(corpora, embeddings = NULL, encoder = NULL, verbo
       )
     ),
     combine = if (text_queries) list(
-      type = "string", enum = list("mean", "max"), default = "mean",
+      type = "string", enum = list("mean", "max", "each"), default = "mean",
       description = paste(
         "How several texts in 'query' are combined. 'mean': one search with",
         "the mean of their vectors, for variations of one idea (e.g.",
         "paraphrases of a statement). 'max': a region's similarity is its",
-        "highest similarity to one of the texts, for texts on different",
-        "aspects of a topic (each aspect yields hits)."
+        "highest similarity to one of the texts; a text with many close",
+        "matches may yield all hits. 'each': the texts take hits in turn, so",
+        "that each text (e.g. each aspect of a topic) yields about k / n hits.",
+        "For 'max' and 'each', 'match' of a hit is the index",
+        "(from 1) of the text it is most similar to or was selected for."
       )
     ),
     struc = list(
@@ -213,8 +216,8 @@ mcp_semantic_tools <- function(corpora, embeddings = NULL, encoder = NULL, verbo
         if (length(query) > 20L)
           stop(sprintf("'query' has %d texts, the maximum is 20", length(query)))
         combine <- mcp_arg_chr(args, "combine", default = "mean")
-        if (length(combine) != 1L || !combine %in% c("mean", "max"))
-          stop("'combine' needs to be 'mean' or 'max'")
+        if (length(combine) != 1L || !combine %in% c("mean", "max", "each"))
+          stop("'combine' needs to be 'mean', 'max' or 'each'")
         enc <- get_encoder(id)
         query_info <- if (length(query) > 1L) list(query = query, combine = combine) else list(query = query)
       } else if (given[["struc"]]){
@@ -319,6 +322,7 @@ mcp_semantic_tools <- function(corpora, embeddings = NULL, encoder = NULL, verbo
 .mcp_hits <- function(hits, s_attributes = character(), max_chars = 400L){
   dt <- as.data.table(hits)
   y <- data.frame(rank = dt[["rank"]], similarity = dt[["similarity"]], struc = dt[["struc"]])
+  if (!is.null(dt[["match"]])) y[["match"]] <- dt[["match"]]
   corpus_id <- slot(hits, "corpus")
   registry <- slot(hits, "registry_dir")
   for (s_attr in s_attributes){

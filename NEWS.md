@@ -1,5 +1,11 @@
-# polmineR.semantic 0.0.0.9000-9005
+# polmineR.semantic 0.0.0.9000-9006
 
+* `semantic_search()` has a third way to combine several texts:
+`combine = "each"`, the texts take hits in turn, so that each text (e.g. each
+aspect of a topic) is represented. For `"max"` and `"each"`, the new slot
+`match` of `semantic_hits` objects (column `match` of `as.data.table()`, and of
+the hits returned by the MCP tool) is the index of the text a hit is most
+similar to, or was selected for.
 * `semantic_search()` accepts several texts (e.g. exemplary statements) or a
 matrix of vectors as query, combined as given by the new argument `combine`:
 `"mean"` (one search with the mean of the vectors) or `"max"` (the highest

@@ -17,7 +17,7 @@ semantic_search(.Object, ...)
   embeddings = NULL,
   encoder = NULL,
   exclude_query = TRUE,
-  combine = c("mean", "max"),
+  combine = c("mean", "max", "each"),
   ...
 )
 
@@ -28,7 +28,7 @@ semantic_search(.Object, ...)
   embeddings = NULL,
   encoder = NULL,
   exclude_query = TRUE,
-  combine = c("mean", "max"),
+  combine = c("mean", "max", "each"),
   ...
 )
 
@@ -39,7 +39,7 @@ semantic_search(.Object, ...)
   embeddings = NULL,
   encoder = NULL,
   exclude_query = TRUE,
-  combine = c("mean", "max"),
+  combine = c("mean", "max", "each"),
   ...
 )
 
@@ -77,8 +77,9 @@ option \code{polmineR.semantic.model_dir}). A custom function set as option
 \code{subcorpus} used as query from the result.}
 
 \item{combine}{How several texts (or rows of a \code{matrix}) used as query are
-combined: \code{"mean"} (the mean of their vectors) or \code{"max"} (the highest
-similarity to one of them), see details.}
+combined: \code{"mean"} (the mean of their vectors), \code{"max"} (the highest
+similarity to one of them) or \code{"each"} (hits for each of them in turn),
+see details.}
 }
 \value{
 A \code{semantic_hits} object, or a \code{subcorpus_bundle} of
@@ -111,9 +112,20 @@ and one search is performed. This suits variations of one idea (e.g.
 paraphrases), as the mean keeps what the texts have in common. For
 texts on different aspects, the mean may be similar to none of them.
 \item \code{combine = "max"}: Each text is searched, and the similarity of a region
-is its highest similarity to one of the texts. This suits texts on
-different aspects of a topic, each of which yields hits.
+is its highest similarity to one of the texts. The regions closest to
+one of the texts are found, but a text with many close matches may yield
+all hits.
+\item \code{combine = "each"}: Each text is searched, and the hits are taken from
+the hits of the texts in turn (the best hit of each text, then the second
+best, and so on), so that each text yields about \code{k / n} of \code{k} hits. The
+similarity of a hit is its similarity to the text it was selected for.
+This suits texts on different aspects of a topic, if each aspect is to
+be represented.
 }
+
+For \code{"max"} and \code{"each"}, slot \code{match} of the result is the index of the
+text a hit is most similar to, or was selected for (column \code{match} of
+\code{as.data.table()}).
 
 With backend "faiss" (see \code{\link[=embeddings]{embeddings()}}), the index returns \code{candidates}
 regions, which are rescored with exact vectors. Searching a subcorpus with

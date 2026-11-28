@@ -336,6 +336,10 @@ setMethod("length", "embeddings", function(x){
 #' @slot query The query: A `character` vector, a `numeric` vector, or a
 #'   `subcorpus` ("more like this").
 #' @slot model A `character` vector, model and revision of the embeddings.
+#' @slot match An `integer` vector, aligned with slot `strucs`: for a query
+#'   of several texts (or vectors) combined with `"max"` or `"each"`, the
+#'   index of the text a hit is most similar to (`"max"`) or was selected for
+#'   (`"each"`). Empty otherwise.
 #' @slot k A length-one `integer` vector, the number of hits requested.
 #' @slot exact A length-one `logical` vector, whether similarity values are
 #'   exact (`FALSE` for approximations from a compressed index).
@@ -352,6 +356,7 @@ setClass(
   "semantic_hits",
   slots = c(
     similarity = "numeric",
+    match = "integer",
     query = "ANY",
     model = "character",
     k = "integer",
@@ -362,6 +367,8 @@ setClass(
     n <- length(slot(object, "strucs"))
     if (length(slot(object, "similarity")) != n || nrow(slot(object, "cpos")) != n)
       return("slots 'similarity', 'strucs' and 'cpos' need to have the same length")
+    if (!length(slot(object, "match")) %in% c(0L, n))
+      return("slot 'match' needs to be empty or to have the length of slot 'strucs'")
     TRUE
   }
 )
@@ -381,6 +388,7 @@ as.data.table.semantic_hits <- function(x, keep.rownames, sort = TRUE, ...){
     cpos_right = slot(x, "cpos")[, 2],
     similarity = slot(x, "similarity")
   )
+  if (length(slot(x, "match")) > 0L) dt[, "match" := slot(x, "match")]
   if (sort) dt <- dt[order(-dt[["similarity"]])]
   dt[, "rank" := seq_len(nrow(dt))]
   dt
@@ -412,6 +420,11 @@ setMethod("show", "semantic_hits", function(object){
       "*" = "Similarity: {if (length(sim)) sprintf('%.3f to %.3f', min(sim), max(sim)) else '-'}{if (!slot(object, 'exact')) ' (approximate)' else ''}"
     )
   )
+  match <- slot(object, "match")
+  if (length(match) > 0L){
+    n_queries <- if (is.matrix(q)) nrow(q) else length(q)
+    cli_bullets(c("*" = "Hits per query: {paste(tabulate(match, nbins = n_queries), collapse = ', ')}"))
+  }
   invisible(object)
 })
 
@@ -436,6 +449,7 @@ setMethod("[[", "semantic_hits", function(x, i){
   slot(x, "cpos") <- cpos
   slot(x, "strucs") <- slot(x, "strucs")[idx]
   slot(x, "similarity") <- slot(x, "similarity")[idx]
+  if (length(slot(x, "match")) > 0L) slot(x, "match") <- slot(x, "match")[idx]
   slot(x, "size") <- as.integer(sum(cpos[, 2] - cpos[, 1] + 1L))
   x
 })
@@ -469,6 +483,7 @@ setMethod("subset", "semantic_hits", function(x, subset, ...){
     strucs = slot(x, "strucs")[idx],
     s_attribute_strucs = s_attr,
     similarity = slot(x, "similarity")[idx],
+    match = if (length(slot(x, "match")) > 0L) slot(x, "match")[idx] else integer(),
     query = slot(x, "query"),
     model = slot(x, "model"),
     k = slot(x, "k"),
@@ -510,8 +525,19 @@ setMethod("subset", "semantic_hits", function(x, subset, ...){
 #'   paraphrases), as the mean keeps what the texts have in common. For
 #'   texts on different aspects, the mean may be similar to none of them.
 #' - `combine = "max"`: Each text is searched, and the similarity of a region
-#'   is its highest similarity to one of the texts. This suits texts on
-#'   different aspects of a topic, each of which yields hits.
+#'   is its highest similarity to one of the texts. The regions closest to
+#'   one of the texts are found, but a text with many close matches may yield
+#'   all hits.
+#' - `combine = "each"`: Each text is searched, and the texts take hits in
+#'   turn, each its best hit not taken by another text, so that each of `n`
+#'   texts yields about `k / n` of `k` hits (also if texts are similar). The
+#'   similarity of a hit is its similarity to the text it was selected for.
+#'   This suits texts on different aspects of a topic, if each aspect is to
+#'   be represented.
+#'
+#' For `"max"` and `"each"`, slot `match` of the result is the index of the
+#' text a hit is most similar to, or was selected for (column `match` of
+#' `as.data.table()`).
 #'
 #' With backend "faiss" (see [embeddings()]), the index returns `candidates`
 #' regions, which are rescored with exact vectors. Searching a subcorpus with
@@ -534,8 +560,9 @@ setMethod("subset", "semantic_hits", function(x, subset, ...){
 #' @param exclude_query A `logical` value, whether to exclude the regions of a
 #'   `subcorpus` used as query from the result.
 #' @param combine How several texts (or rows of a `matrix`) used as query are
-#'   combined: `"mean"` (the mean of their vectors) or `"max"` (the highest
-#'   similarity to one of them), see details.
+#'   combined: `"mean"` (the mean of their vectors), `"max"` (the highest
+#'   similarity to one of them) or `"each"` (hits for each of them in turn),
+#'   see details.
 #' @param ... Further arguments for backend "faiss":
 #'   - `nprobe`: The number of inverted lists of an IVF index visited (default:
 #'     as stated in `_embeddings.json`, otherwise the default of the index).
@@ -573,7 +600,7 @@ setGeneric("semantic_search", function(.Object, ...) standardGeneric("semantic_s
 
 
 #' @rdname semantic_search
-setMethod("semantic_search", "corpus", function(.Object, query, k = 10L, embeddings = NULL, encoder = NULL, exclude_query = TRUE, combine = c("mean", "max"), ...){
+setMethod("semantic_search", "corpus", function(.Object, query, k = 10L, embeddings = NULL, encoder = NULL, exclude_query = TRUE, combine = c("mean", "max", "each"), ...){
   if (is.null(embeddings)) embeddings <- embeddings(.Object)
   combine <- match.arg(combine)
   .semantic_search(
@@ -584,7 +611,7 @@ setMethod("semantic_search", "corpus", function(.Object, query, k = 10L, embeddi
 
 
 #' @rdname semantic_search
-setMethod("semantic_search", "subcorpus", function(.Object, query, k = 10L, embeddings = NULL, encoder = NULL, exclude_query = TRUE, combine = c("mean", "max"), ...){
+setMethod("semantic_search", "subcorpus", function(.Object, query, k = 10L, embeddings = NULL, encoder = NULL, exclude_query = TRUE, combine = c("mean", "max", "each"), ...){
   if (is.null(embeddings)) embeddings <- embeddings(.Object)
   combine <- match.arg(combine)
   .semantic_search(
@@ -596,7 +623,7 @@ setMethod("semantic_search", "subcorpus", function(.Object, query, k = 10L, embe
 
 
 #' @rdname semantic_search
-setMethod("semantic_search", "subcorpus_bundle", function(.Object, query, k = 10L, embeddings = NULL, encoder = NULL, exclude_query = TRUE, combine = c("mean", "max"), ...){
+setMethod("semantic_search", "subcorpus_bundle", function(.Object, query, k = 10L, embeddings = NULL, encoder = NULL, exclude_query = TRUE, combine = c("mean", "max", "each"), ...){
   if (is.null(embeddings)) embeddings <- embeddings(as(.Object, "corpus"))
   combine <- match.arg(combine)
   # Encode the query once for all subcorpora.
@@ -773,33 +800,86 @@ setMethod("semantic_search", "character", function(.Object, ...){
 }
 
 
-#' Search with several query vectors (rows of Q), the similarity of a region
-#' being its highest similarity to one of them. The union of the hits of the
-#' queries contains the k regions with the highest similarities, which are
-#' rescored with all queries if the vectors are available.
+#' Search with several query vectors (rows of Q). Each query is searched for
+#' k hits. Returns hits with column match, the index of the query.
+#'
+#' - "max": The similarity of a region is its highest similarity to one of
+#'   the queries. The union of the hits of the queries contains the k regions
+#'   with the highest similarities, which are rescored with all queries if
+#'   the vectors are available.
+#' - "each": The queries take hits in turn, each its best hit not taken
+#'   already, until there are k hits. As no query takes more than k hits,
+#'   the k hits of each query suffice for its share.
 #' @noRd
-.search_max <- function(embeddings, Q, strucs, k, exclude = NULL, ...){
+.search_several <- function(embeddings, Q, combine = c("max", "each"), strucs, k, exclude = NULL, ...){
+  combine <- match.arg(combine)
   results <- lapply(
     seq_len(nrow(Q)),
     function(i) .search_backend(embeddings, q = Q[i, ], strucs = strucs, k = k, exclude = exclude, ...)
   )
   exact <- all(vapply(results, function(r) isTRUE(r[["exact"]]), logical(1)))
-  hits <- do.call(rbind, lapply(results, `[[`, "hits"))
-  if (nrow(hits) == 0L) return(list(hits = hits, exact = exact))
+  hits <- do.call(
+    rbind,
+    lapply(
+      seq_along(results),
+      function(i){
+        h <- results[[i]][["hits"]]
+        data.table(
+          struc = h[["struc"]], similarity = h[["similarity"]],
+          match = rep(i, nrow(h)), rank = seq_len(nrow(h))
+        )
+      }
+    )
+  )
+  empty <- data.table(struc = integer(), similarity = numeric(), match = integer())
+  if (nrow(hits) == 0L) return(list(hits = empty, exact = exact))
+
+  if (combine == "each"){
+    # Round robin: each query in turn takes its best hit not taken already.
+    lists <- lapply(results, `[[`, "hits")
+    pos <- rep(1L, length(lists))
+    taken <- integer()
+    selected <- list()
+    repeat {
+      progress <- FALSE
+      for (i in seq_along(lists)){
+        if (length(taken) >= k) break
+        h <- lists[[i]]
+        while (pos[i] <= nrow(h) && h[["struc"]][pos[i]] %in% taken) pos[i] <- pos[i] + 1L
+        if (pos[i] > nrow(h)) next
+        taken <- c(taken, h[["struc"]][pos[i]])
+        selected[[length(selected) + 1L]] <- data.table(
+          struc = h[["struc"]][pos[i]], similarity = h[["similarity"]][pos[i]], match = i
+        )
+        pos[i] <- pos[i] + 1L
+        progress <- TRUE
+      }
+      if (length(taken) >= k || !progress) break
+    }
+    return(list(hits = do.call(rbind, selected), exact = exact))
+  }
 
   labels <- unique(hits[["struc"]])
   if (exact){
     sim <- .get_vectors(embeddings, labels) %*% t(Q)
-    sim <- apply(sim, 1L, max)
-    ok <- !is.na(sim)
+    ok <- !is.na(sim[, 1L])
     labels <- labels[ok]
-    sim <- sim[ok]
+    sim <- sim[ok, , drop = FALSE]
+    match <- max.col(sim, ties.method = "first")
+    sim <- sim[cbind(seq_along(labels), match)]
   } else {
     # approximate similarities: the highest one reported for a region
-    sim <- as.vector(tapply(hits[["similarity"]], factor(hits[["struc"]], levels = labels), max))
+    hits <- hits[order(-hits[["similarity"]])]
+    hits <- hits[!duplicated(hits[["struc"]])]
+    labels <- hits[["struc"]]
+    sim <- hits[["similarity"]]
+    match <- hits[["match"]]
   }
   top <- order(-sim)[seq_len(min(k, length(sim)))]
-  list(hits = data.table(struc = labels[top], similarity = sim[top]), exact = exact)
+  list(
+    hits = data.table(struc = labels[top], similarity = sim[top], match = as.integer(match[top])),
+    exact = exact
+  )
 }
 
 
@@ -810,7 +890,10 @@ setMethod("semantic_search", "character", function(.Object, ...){
   excl <- if (exclude_query) attr(query, "strucs") else NULL
 
   result <- if (is.matrix(query)){
-    .search_max(embeddings, Q = query, strucs = strucs, k = k, exclude = excl, ...)
+    .search_several(
+      embeddings, Q = query, combine = attr(attr(query, "query"), "combine"),
+      strucs = strucs, k = k, exclude = excl, ...
+    )
   } else {
     .search_backend(
       embeddings, q = as.numeric(query), strucs = strucs, k = k, exclude = excl,
@@ -842,6 +925,7 @@ setMethod("semantic_search", "character", function(.Object, ...){
     s_attributes = if (is(x, "subcorpus")) slot(x, "s_attributes") else list(),
     xml = slot(x, "xml"),
     similarity = hits[["similarity"]],
+    match = if (is.null(hits[["match"]])) integer() else as.integer(hits[["match"]]),
     query = attr(query, "query"),
     model = paste(slot(embeddings, "model"), slot(embeddings, "model_revision"), sep = "@"),
     k = k,

@@ -1,7 +1,7 @@
 Package: polmineR.semantic
 Type: Package
 Title: Semantic Search for 'polmineR'
-Version: 0.0.0.9005
+Version: 0.0.0.9006
 Date: 2026-11-28
 Authors@R: c(
   person("Andreas", "Blaette", role = c("aut", "cre"), email = "andreas.blaette@uni-due.de", comment = c(ORCID = "0000-0001-8970-8010"))

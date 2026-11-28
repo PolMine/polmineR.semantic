@@ -65,6 +65,11 @@ query, aligned with slot \code{strucs}.}
 
 \item{\code{model}}{A \code{character} vector, model and revision of the embeddings.}
 
+\item{\code{match}}{An \code{integer} vector, aligned with slot \code{strucs}: for a query
+of several texts (or vectors) combined with \code{"max"} or \code{"each"}, the
+index of the text a hit is most similar to (\code{"max"}) or was selected for
+(\code{"each"}). Empty otherwise.}
+
 \item{\code{k}}{A length-one \code{integer} vector, the number of hits requested.}
 
 \item{\code{exact}}{A length-one \code{logical} vector, whether similarity values are

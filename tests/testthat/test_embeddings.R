@@ -396,3 +396,55 @@ test_that(
     expect_error(semantic_search("GERMAPARLMINI", query = c("1", "2"), embeddings = emb), "1 vectors for 2 texts")
   }
 )
+
+
+test_that(
+  "semantic_search() with combine = 'each' takes hits from each query in turn",
+  {
+    v <- slot(emb, "vectors") # normalized
+    # Query 1 is the vector of region 0, and queries 2 and 3 are close to
+    # region 10, so that with "max", their hits would take most places.
+    Q <- rbind(m[1L, ], m[11L, ], m[11L, ] + 0.01 * m[12L, ])
+    Qn <- Q / sqrt(rowSums(Q^2))
+    hits <- semantic_search("GERMAPARLMINI", query = Q, embeddings = emb, k = 6L, combine = "each")
+    dt <- as.data.table(hits)
+    expect_identical(nrow(dt), 6L)
+    expect_false(anyDuplicated(dt[["struc"]]) > 0L)
+    expect_identical(tabulate(dt[["match"]], nbins = 3L), c(2L, 2L, 2L))
+
+    # round robin: each query takes its best hit not taken already, so
+    # queries 2 and 3 (nearly the same) get different hits
+    ranked <- lapply(1:3, function(i) order(-as.vector(v %*% Qn[i, ])) - 1L)
+    expected <- integer(); expected_match <- integer()
+    while (length(expected) < 6L){
+      for (i in 1:3){
+        s <- setdiff(ranked[[i]], expected)[1]
+        expected <- c(expected, s); expected_match <- c(expected_match, i)
+      }
+    }
+    expect_setequal(dt[["struc"]], expected)
+    expect_identical(dt[["match"]][match(expected, dt[["struc"]])], expected_match)
+    # similarity to the query a hit was selected for
+    expect_equal(
+      dt[["similarity"]],
+      vapply(seq_len(nrow(dt)), function(j) sum(v[dt[["struc"]][j] + 1L, ] * Qn[dt[["match"]][j], ]), numeric(1))
+    )
+    out <- capture.output(show(hits), type = "message")
+    expect_true(any(grepl("Hits per query: 2, 2, 2", out, fixed = TRUE)))
+
+    # with "max", the index of the query a hit is most similar to
+    hits_max <- semantic_search("GERMAPARLMINI", query = Q, embeddings = emb, k = 6L, combine = "max")
+    dt_max <- as.data.table(hits_max)
+    sim <- v[dt_max[["struc"]] + 1L, ] %*% t(Qn)
+    expect_identical(dt_max[["match"]], max.col(sim, ties.method = "first"))
+    expect_length(slot(semantic_search("GERMAPARLMINI", query = Q, embeddings = emb, k = 6L), "match"), 0L)
+
+    # match stays aligned with [[ and subset()
+    best <- hits[[1:2]]
+    expect_identical(as.data.table(best)[["match"]], dt[["match"]][1:2])
+    expect_true(validObject(best))
+    first_speaker <- s_attributes(hits[[1]], "speaker")
+    sub <- eval(bquote(subset(hits, speaker == .(first_speaker))))
+    expect_identical(slot(sub, "match"), slot(hits, "match")[slot(hits, "strucs") %in% slot(sub, "strucs")])
+  }
+)

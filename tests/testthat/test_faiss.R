@@ -95,6 +95,7 @@ emb <- embeddings("GERMAPARLMINI", path = index_dir)
 
 expect_same_hits <- function(x, y){
   expect_identical(slot(x, "strucs"), slot(y, "strucs"))
+  expect_identical(slot(x, "match"), slot(y, "match"))
   expect_equal(slot(x, "similarity"), slot(y, "similarity"), tolerance = 1e-6)
 }
 
@@ -221,7 +222,7 @@ test_that(
 test_that(
   "semantic_search() with several vectors and backend 'faiss' reproduces backend 'matrix'",
   {
-    for (combine in c("mean", "max")){
+    for (combine in c("mean", "max", "each")){
       expect_same_hits(
         semantic_search("GERMAPARLMINI", query = m[1:3, ], embeddings = emb, k = 6L, combine = combine),
         semantic_search("GERMAPARLMINI", query = m[1:3, ], embeddings = emb_matrix, k = 6L, combine = combine)
