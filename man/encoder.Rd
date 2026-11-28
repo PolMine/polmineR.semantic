@@ -126,7 +126,10 @@ on OpenMP.}
 \enumerate{
 \item A local directory given by argument \code{path}.
 \item A directory named after the model (e.g. "gbert-large-paraphrase-cosine")
-in the directory given by option \code{polmineR.semantic.model_dir}.
+in the directory given by option \code{polmineR.semantic.model_dir}. If the
+environment variable \code{POLMINER_SEMANTIC_MODEL_DIR} is set (e.g. in
+\code{.Renviron}, or in the configuration of an MCP server), the option is
+set to it when the package is loaded, unless the option is already set.
 \item The cache of the Hugging Face hub, at the revision of the embeddings. The
 model is not downloaded unless \code{download} is \code{TRUE} (the model may have
 a size of several gigabytes).

@@ -1,5 +1,9 @@
-# polmineR.semantic 0.0.0.9000-9003
+# polmineR.semantic 0.0.0.9000-9004
 
+* If the environment variable `POLMINER_SEMANTIC_MODEL_DIR` is set (e.g. in
+`.Renviron` or in the configuration of an MCP server), option
+`polmineR.semantic.model_dir` is set to it when the package is loaded, unless
+the option is already set. A startup message reports the directory.
 * New function `mcp_semantic_tools()` offers semantic search as a tool of the
 MCP server of polmineR (`mcp_server()`, `mcp_http_server()`, argument `tools`),
 with a text, a region (struc) or a subcorpus as query.

@@ -23,7 +23,10 @@ NULL
 #' @section Where the model is loaded from:
 #' 1. A local directory given by argument `path`.
 #' 2. A directory named after the model (e.g. "gbert-large-paraphrase-cosine")
-#'    in the directory given by option `polmineR.semantic.model_dir`.
+#'    in the directory given by option `polmineR.semantic.model_dir`. If the
+#'    environment variable `POLMINER_SEMANTIC_MODEL_DIR` is set (e.g. in
+#'    `.Renviron`, or in the configuration of an MCP server), the option is
+#'    set to it when the package is loaded, unless the option is already set.
 #' 3. The cache of the Hugging Face hub, at the revision of the embeddings. The
 #'    model is not downloaded unless `download` is `TRUE` (the model may have
 #'    a size of several gigabytes).
@@ -276,7 +279,8 @@ setMethod("show", "encoder", function(object){
 
 
 #' Directory of a local model: argument path, or a directory named after the
-#' model in the directory of option polmineR.semantic.model_dir. NA if not available.
+#' model in the directory of option polmineR.semantic.model_dir. NA if not
+#' available.
 #' @noRd
 .model_path <- function(path, model){
   if (!is.null(path)){
@@ -400,7 +404,7 @@ setMethod("show", "encoder", function(object){
             paste0(
               "model %s (revision %s) not found in the cache of the Hugging Face hub. ",
               "Download it (e.g. 'hf download %s --revision %s --local-dir <dir>') and ",
-              "set option polmineR.semantic.model_dir or argument 'path', or use 'download = TRUE'. ",
+              "set option polmineR.semantic.model_dir (or environment variable POLMINER_SEMANTIC_MODEL_DIR) or argument 'path', or use 'download = TRUE'. ",
               "Original error: %s"
             ),
             slot(enc, "model"), slot(enc, "revision"),

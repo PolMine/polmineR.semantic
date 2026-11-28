@@ -243,6 +243,23 @@ test_that(
     expect_identical(slot(encoder(emb_model), "path"), normalizePath(d))
     options(old)
 
+    # environment variable POLMINER_SEMANTIC_MODEL_DIR sets the option (as
+    # when the package is loaded), unless the option is set
+    old_env <- Sys.getenv("POLMINER_SEMANTIC_MODEL_DIR", unset = NA)
+    old <- options(polmineR.semantic.model_dir = NULL)
+    Sys.setenv(POLMINER_SEMANTIC_MODEL_DIR = dirname(d))
+    md <- polmineR.semantic:::.model_dir_from_env()
+    expect_true(md[["set"]])
+    expect_identical(getOption("polmineR.semantic.model_dir"), dirname(d))
+    expect_identical(slot(encoder(emb_model), "path"), normalizePath(d))
+    options(polmineR.semantic.model_dir = tempfile())
+    expect_false(polmineR.semantic:::.model_dir_from_env()[["set"]])
+    expect_true(is.na(slot(encoder(emb_model), "path")))
+    Sys.unsetenv("POLMINER_SEMANTIC_MODEL_DIR")
+    expect_null(polmineR.semantic:::.model_dir_from_env())
+    options(old)
+    if (!is.na(old_env)) Sys.setenv(POLMINER_SEMANTIC_MODEL_DIR = old_env)
+
     # without a local copy: Hugging Face hub
     expect_true(is.na(slot(encoder(emb_model), "path")))
 
